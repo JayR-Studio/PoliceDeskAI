@@ -1,133 +1,181 @@
-{% extends "base.html" %}
+﻿{% extends "base.html" %}
 
-{% block page_title %}Document Library{% endblock %}
+{% block body_class %}learn-page{% endblock %}
+{% block page_title %}Learn{% endblock %}
 
 {% block content %}
-<section class="preview-card">
-    <div class="preview-header">
-        <div>
-            <h3>Document Library</h3>
-
-            {% if session.get("is_admin") %}
-            <p>Manage uploaded documents, chunks, embeddings, and source files.</p>
-            {% else %}
-            <p>Access official police documents available in the system.</p>
-            {% endif %}
+<section class="learn-shell">
+    <section class="learn-hero">
+        <div class="learn-hero-copy">
+            <p class="learn-kicker">Phylax Academy Learning</p>
+            <h1>Continue Your Learning</h1>
+            <p>Continue building your knowledge one lesson at a time.</p>
+            <div class="learn-hero-actions">
+                <a href="#continue-learning" class="learn-primary-action">Continue Learning</a>
+                <a href="#browse-courses" class="learn-secondary-action">Browse Courses</a>
+            </div>
         </div>
-
-        {% if session.get("is_admin") %}
-        <div class="document-header-actions">
-            <a href="{{ url_for('embeddings_page') }}" class="primary-btn">
-                Generate Missing Embeddings
-            </a>
-
-            <form method="POST" action="{{ url_for('backfill_vector_embeddings') }}" class="inline-form">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" class="secondary-btn">
-                    Backfill Vector Embeddings
-                </button>
-            </form>
+        <div class="learn-hero-card" aria-hidden="true">
+            <span>Today</span>
+            <strong>3 lessons</strong>
+            <small>Recommended path</small>
         </div>
-        {% endif %}
-    </div>
+    </section>
 
     {% if session.get("is_admin") %}
-    <div class="danger-actions admin-danger-zone">
-        <form method="POST" action="{{ url_for('clear_embeddings') }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" class="danger-outline-btn">
-                Clear Embeddings Only
-            </button>
-        </form>
-
-        <form method="POST" action="{{ url_for('clear_documents') }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" class="danger-btn">
-                Clear Documents & Chunks
-            </button>
-        </form>
-
-        <form method="POST" action="{{ url_for('full_reset') }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" class="danger-btn">
-                Full Reset
-            </button>
-        </form>
-    </div>
+    <section class="learn-admin-panel" aria-label="Academy admin tools">
+        <div>
+            <span>Academy Admin</span>
+            <h2>Course Content Operations</h2>
+            <p>Maintain learning content, indexing, and course source readiness.</p>
+        </div>
+        <div class="learn-admin-actions">
+            <a href="{{ url_for('embeddings_page') }}">Generate Missing Search Index</a>
+            <form method="POST" action="{{ url_for('backfill_vector_embeddings') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit">Backfill Course Search</button>
+            </form>
+            <form method="POST" action="{{ url_for('clear_embeddings') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit">Clear Search Index</button>
+            </form>
+            <form method="POST" action="{{ url_for('clear_documents') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="danger">Clear Course Content</button>
+            </form>
+            <form method="POST" action="{{ url_for('full_reset') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="danger">Full Academy Reset</button>
+            </form>
+        </div>
+    </section>
     {% endif %}
 
-    {% if document_stats %}
-    <div class="document-list improved-document-list">
-        {% for item in document_stats %}
-        {% set document = item.document %}
-
-        <article class="document-card improved-document-card">
-            <div class="document-main-info">
-                <h4>{{ document.title }}</h4>
-                <p>{{ document.filename }}</p>
-
-                <div class="document-meta">
-                    <span>{{ document.category or "Uncategorized" }}</span>
-                    <span>{{ item.total_chunks }} sections</span>
-
-                    {% if session.get("is_admin") %}
-                    <span>{{ item.embedded_chunks }} / {{ item.total_chunks }} embedded</span>
-                    {% endif %}
-                </div>
-
-                {% if session.get("is_admin") %}
-                <div class="mini-progress-bar">
-                    <div class="mini-progress-fill" style="width: {{ item.progress }}%;"></div>
-                </div>
-                {% endif %}
+    <section class="learn-section" id="continue-learning">
+        <div class="learn-section-heading">
+            <div>
+                <span>Continue Learning</span>
+                <h2>Pick up where you left off</h2>
             </div>
+        </div>
 
-            <div class="document-side-actions">
-                {% if session.get("is_admin") %}
-                <span class="status-pill status-{{ item.status|lower|replace(' ', '-') }}">
-                                {{ item.status }}
-                            </span>
-                {% endif %}
-
-                {% if document.storage_path %}
-                <a
-                        href="{{ url_for('view_original_document', document_id=document.id) }}"
-                        class="small-action-btn primary-action"
-                        target="_blank"
-                >
-                    Open Document
-                </a>
-                {% else %}
-                {% if session.get("is_admin") %}
-                <span class="status-pill status-no-chunks">
-                                    No stored file
-                                </span>
-                {% endif %}
-                {% endif %}
-
-                {% if session.get("is_admin") %}
-                <a href="{{ url_for('document_detail', document_id=document.id) }}"
-                   class="small-action-btn secondary-action">
-                    Details
-                </a>
-
-                <form
-                        method="POST"
-                        action="{{ url_for('delete_document', document_id=document.id) }}"
-                        onsubmit="return confirm('Are you sure you want to delete this document and all its chunks?');"
-                >
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="small-danger-btn">
-                        Delete
-                    </button>
-                </form>
-                {% endif %}
+        <article class="featured-course-card">
+            <div class="course-cover featured-cover law-cover" aria-hidden="true"><span>LAW</span></div>
+            <div class="featured-course-copy">
+                <span class="course-chip">Foundation Course</span>
+                <h3>{% if document_stats %}{{ document_stats[0].document.title }}{% else %}Criminal Law Fundamentals{% endif %}</h3>
+                <p>Current lesson: Ethical response, professional conduct, and practical decision making.</p>
+                <div class="course-progress-row">
+                    <span>Course progress</span>
+                    <strong>{% if document_stats %}{{ document_stats[0].progress }}{% else %}72{% endif %}%</strong>
+                </div>
+                <div class="course-progress-track">
+                    <i style="width: {% if document_stats %}{{ document_stats[0].progress }}{% else %}72{% endif %}%"></i>
+                </div>
+                <a class="learn-primary-action" href="{% if document_stats and document_stats[0].document.storage_path %}{{ url_for('course_overview', document_id=document_stats[0].document.id) }}{% else %}#browse-courses{% endif %}">Continue Learning</a>
             </div>
         </article>
-        {% endfor %}
-    </div>
-    {% else %}
-    <p class="empty-documents-text">No documents uploaded yet.</p>
-    {% endif %}
+    </section>
+
+    <section class="learn-section" id="browse-courses">
+        <div class="learn-section-heading">
+            <div>
+                <span>Browse Courses</span>
+                <h2>Build competence across every core area</h2>
+            </div>
+        </div>
+
+        <nav class="course-categories" aria-label="Course categories">
+            <a href="#browse-courses" class="active">All</a>
+            <a href="#law">Law</a>
+            <a href="#investigation">Investigation</a>
+            <a href="#procedure">Procedure</a>
+            <a href="#human-rights">Human Rights</a>
+            <a href="#traffic">Traffic</a>
+            <a href="#leadership">Leadership</a>
+        </nav>
+
+        <div class="course-grid">
+            {% if document_stats %}
+            {% for item in document_stats %}
+            {% set document = item.document %}
+            <article class="course-card" id="{{ (document.category or 'course')|lower|replace(' ', '-') }}">
+                <div class="course-cover course-cover-{{ loop.index0 % 6 }}" aria-hidden="true">
+                    <span>{{ document.category or "Course" }}</span>
+                </div>
+                <div class="course-card-body">
+                    <span class="course-chip">{{ document.category or "Professional Learning" }}</span>
+                    <h3>{{ document.title }}</h3>
+                    <p>Structured academy learning path with guided lessons, examples, and practice prompts.</p>
+                    <div class="course-meta-grid">
+                        <span>{{ item.total_chunks }} lessons</span>
+                        <span>{{ (item.total_chunks * 8) if item.total_chunks else 45 }} min</span>
+                        <span>{% if item.total_chunks > 12 %}Intermediate{% else %}Beginner{% endif %}</span>
+                    </div>
+                    <div class="course-progress-row"><span>Progress</span><strong>{{ item.progress }}%</strong></div>
+                    <div class="course-progress-track"><i style="width: {{ item.progress }}%"></i></div>
+                    <div class="course-card-actions">
+                        {% if document.storage_path %}
+                        <a href="{{ url_for('course_overview', document_id=document.id) }}">{% if item.progress > 0 %}Continue{% else %}Start{% endif %} Course</a>
+                        {% else %}
+                        <span>Coming Soon</span>
+                        {% endif %}
+                        {% if session.get("is_admin") %}
+                        <a href="{{ url_for('document_detail', document_id=document.id) }}" class="admin-course-link">Course Setup</a>
+                        <form method="POST" action="{{ url_for('delete_document', document_id=document.id) }}" onsubmit="return confirm('Remove this course content and all related learning sections?');">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit">Remove</button>
+                        </form>
+                        {% endif %}
+                    </div>
+                </div>
+            </article>
+            {% endfor %}
+            {% else %}
+            {% set placeholders = [
+                ('law', 'Criminal Law Fundamentals', 'Core principles, offences, defenses, and field-ready interpretation.', '12 lessons', '2h 30m', 'Beginner', '0'),
+                ('investigation', 'Case Investigation Essentials', 'A practical route through evidence, interviews, and case preparation.', '15 lessons', '3h 10m', 'Intermediate', '0'),
+                ('procedure', 'Arrest and Search Procedure', 'Step-by-step operational knowledge for lawful and confident action.', '8 lessons', '1h 45m', 'Beginner', '0'),
+                ('human-rights', 'Human Rights in Practice', 'Professional standards for dignity, restraint, and accountable service.', '10 lessons', '2h', 'Beginner', '0')
+            ] %}
+            {% for category, title, description, lessons, duration, difficulty, progress in placeholders %}
+            <article class="course-card" id="{{ category }}">
+                <div class="course-cover course-cover-{{ loop.index0 }}" aria-hidden="true"><span>{{ category|replace('-', ' ')|title }}</span></div>
+                <div class="course-card-body">
+                    <span class="course-chip">{{ category|replace('-', ' ')|title }}</span>
+                    <h3>{{ title }}</h3>
+                    <p>{{ description }}</p>
+                    <div class="course-meta-grid"><span>{{ lessons }}</span><span>{{ duration }}</span><span>{{ difficulty }}</span></div>
+                    <div class="course-progress-row"><span>Progress</span><strong>{{ progress }}%</strong></div>
+                    <div class="course-progress-track"><i style="width: {{ progress }}%"></i></div>
+                    <div class="course-card-actions"><a href="#continue-learning">Start Course</a></div>
+                </div>
+            </article>
+            {% endfor %}
+            {% endif %}
+        </div>
+    </section>
+
+    <section class="learn-section">
+        <div class="learn-section-heading"><div><span>Recently Added</span><h2>Fresh learning paths</h2></div></div>
+        <div class="course-grid compact-course-grid">
+            <article class="course-card mini-course"><div class="course-cover course-cover-4" aria-hidden="true"><span>Traffic</span></div><div class="course-card-body"><span class="course-chip">Traffic</span><h3>Road Safety Enforcement</h3><p>Modern enforcement judgment for traffic scenarios.</p><div class="course-meta-grid"><span>9 lessons</span><span>1h 40m</span><span>Beginner</span></div><div class="course-card-actions"><a href="#browse-courses">Start Course</a></div></div></article>
+            <article class="course-card mini-course"><div class="course-cover course-cover-5" aria-hidden="true"><span>Leadership</span></div><div class="course-card-body"><span class="course-chip">Leadership</span><h3>Command Presence</h3><p>Communication, judgment, and responsibility under pressure.</p><div class="course-meta-grid"><span>7 lessons</span><span>1h 20m</span><span>Intermediate</span></div><div class="course-card-actions"><a href="#browse-courses">Start Course</a></div></div></article>
+            <article class="course-card mini-course"><div class="course-cover course-cover-2" aria-hidden="true"><span>Procedure</span></div><div class="course-card-body"><span class="course-chip">Procedure</span><h3>Statement Taking</h3><p>Clear structure for accurate professional records.</p><div class="course-meta-grid"><span>6 lessons</span><span>55m</span><span>Beginner</span></div><div class="course-card-actions"><a href="#browse-courses">Start Course</a></div></div></article>
+        </div>
+    </section>
+
+    <section class="learn-section">
+        <div class="learn-section-heading"><div><span>Recommended For You</span><h2>Next steps for your academy path</h2></div></div>
+        <div class="course-grid compact-course-grid">
+            <article class="course-card mini-course"><div class="course-cover course-cover-1" aria-hidden="true"><span>Investigation</span></div><div class="course-card-body"><span class="course-chip">Investigation</span><h3>Interview Preparation</h3><p>Plan better questions and capture stronger facts.</p><div class="course-meta-grid"><span>11 lessons</span><span>2h</span><span>Intermediate</span></div><div class="course-card-actions"><a href="#browse-courses">Continue</a></div></div></article>
+            <article class="course-card mini-course"><div class="course-cover course-cover-3" aria-hidden="true"><span>Rights</span></div><div class="course-card-body"><span class="course-chip">Human Rights</span><h3>Use of Force Principles</h3><p>Decision making that balances safety, legality, and restraint.</p><div class="course-meta-grid"><span>10 lessons</span><span>1h 50m</span><span>Advanced</span></div><div class="course-card-actions"><a href="#browse-courses">Start Course</a></div></div></article>
+            <article class="course-card mini-course"><div class="course-cover course-cover-0" aria-hidden="true"><span>Law</span></div><div class="course-card-body"><span class="course-chip">Law</span><h3>Evidence Act Explained</h3><p>Practical evidence principles for daily case work.</p><div class="course-meta-grid"><span>10 lessons</span><span>1h 45m</span><span>Beginner</span></div><div class="course-card-actions"><a href="#browse-courses">Start Course</a></div></div></article>
+        </div>
+    </section>
 </section>
 {% endblock %}
+
+
+
+

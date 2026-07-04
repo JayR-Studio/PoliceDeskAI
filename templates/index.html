@@ -1,48 +1,171 @@
-{% extends "base.html" %}
+﻿{% extends "base.html" %}
 
-{% block page_title %}Dashboard{% endblock %}
+{% block body_class %}academy-dashboard-page{% endblock %}
+{% block page_title %}Home{% endblock %}
 
 {% block content %}
-<section class="hero-card">
-    <div>
-        <h3>Good morning, Officer</h3>
-        <p>Your AI assistant for police documents, procedures, scenarios, and reports.</p>
-    </div>
-    {% if current_user %}
-    <div class="dashboard-plan-strip plan-{{ plan_name }}">
-        <div>
-            <span>Account access</span>
-            <strong>{{ plan_name|replace("_", " ")|title }}</strong>
+<div class="academy-dashboard-shell academy-reference-dashboard">
+
+    <aside class="academy-sidebar" aria-label="Phylax Academy navigation">
+        <a class="academy-logo academy-logo-large" href="{{ url_for('index') }}" aria-label="Phylax Academy home">
+            <span class="academy-logo-mark">PX</span>
+            <span>
+                <strong>PHYLAX</strong>
+                <em>Academy</em>
+                <small>The Protector's Academy</small>
+            </span>
+        </a>
+
+        <nav class="academy-nav">
+            <a class="active" href="{{ url_for('index') }}"><span class="nav-glyph">H</span><span>Home</span></a>
+            <a href="{{ url_for('documents') }}"><span class="nav-glyph">L</span><span>Learn</span></a>
+            <a href="{{ url_for('cbt') }}"><span class="nav-glyph">P</span><span>Practice</span></a>
+            <a href="{{ url_for('chat') }}"><span class="nav-glyph">AI</span><span>Ask AI</span></a>
+            <a href="#competitions"><span class="nav-glyph">C</span><span>Competitions</span></a>
+            <a href="#progress"><span class="nav-glyph">G</span><span>Progress</span></a>
+            <a href="{{ url_for('usage_dashboard') }}"><span class="nav-glyph">PX</span><span>Profile</span></a>
+        </nav>
+
+        <div class="academy-streak-card">
+            <span>Daily Commitment</span>
+            <strong>7 <small>Day Streak</small></strong>
+            <div class="academy-streak-dots" aria-hidden="true">
+                <i></i><i></i><i></i><i></i><i></i><i class="hollow"></i><i class="hollow"></i>
+            </div>
         </div>
 
-        {% if active_subscription and active_subscription.expires_at %}
-        <small>Valid until {{ active_subscription.expires_at.strftime("%d %b %Y") }}</small>
-        {% endif %}
-    </div>
-    {% endif %}
-
-    <a href="{{ url_for('chat') }}" class="primary-btn">Ask Manual</a>
-</section>
-
-<section class="quick-grid">
-    <div class="quick-grid">
-        <a href="{{ url_for('documents') }}" class="quick-card dashboard-feature-card">
-            <div class="icon">📚</div>
-            <h4>Library</h4>
-            <p>Read, view, and download official police documents.</p>
+        <a class="academy-upgrade-card" href="{{ url_for('upgrade') }}">
+            <span class="upgrade-crown">P</span>
+            <span><strong>Upgrade Plan</strong><small>Unlock premium features</small></span>
+            <em>></em>
         </a>
 
-        <a href="{{ url_for('cbt') }}" class="quick-card dashboard-feature-card coming-soon-card">
-            <div class="icon">📝</div>
-            <h4>CBT</h4>
-            <p>Practice with AI-generated questions from official documents.</p>
+        <a class="academy-user-card" href="{{ url_for('usage_dashboard') }}">
+            <span class="academy-avatar">JS</span>
+            <span><strong>Joseph</strong><small>Protector</small></span>
+            <em>v</em>
         </a>
+    </aside>
 
-        <a href="{{ url_for('summaries') }}" class="quick-card dashboard-feature-card coming-soon-card">
-            <div class="icon">✨</div>
-            <h4>Study Notes</h4>
-            <p>Generate simple Study Notes from uploaded police documents.</p>
-        </a>
-    </div>
-</section>
+    <main class="academy-main" aria-label="Phylax Academy dashboard">
+        <header class="academy-topbar">
+            <label class="academy-search" aria-label="Search academy">
+                <span></span>
+                <input type="search" placeholder="Search for courses, lessons, or topics...">
+                <kbd>Ctrl K</kbd>
+            </label>
+            <div class="academy-status-cluster" aria-label="Academy status">
+                <span class="status-bell">3</span>
+                <span class="status-fire">12</span>
+                <div class="status-level">
+                    <span>Level 4</span>
+                    <strong>2,450 XP to next level</strong>
+                    <i><b style="width: 72%"></b></i>
+                </div>
+            </div>
+        </header>
+
+        <section class="academy-hero">
+            <div class="academy-hero-copy">
+                <p class="academy-greeting">Welcome back, Protector</p>
+                <h1>Build Knowledge.<br>Strengthen Competence.<br><span>Protect with Excellence.</span></h1>
+                <p class="academy-subheading">
+                    Phylax Academy empowers officers with world-class training, practical tools,
+                    and a community committed to excellence.
+                </p>
+                <div class="academy-hero-actions">
+                    <a class="academy-btn academy-btn-primary" href="{{ url_for('documents') }}">Continue Learning <span>-></span></a>
+                    <a class="academy-btn academy-btn-secondary" href="{{ url_for('documents') }}">Explore Academy <span>o</span></a>
+                </div>
+            </div>
+            <div class="academy-hero-warrior" aria-hidden="true">
+                <div class="warrior-crest">PX</div>
+            </div>
+        </section>
+
+        <section class="academy-feature-row" aria-label="Primary academy tools">
+            <a class="academy-tool-card" href="{{ url_for('documents') }}">
+                <span class="tool-icon">L</span>
+                <strong>Learn</strong>
+                <small>Structured lessons designed for protectors.</small>
+                <em>Continue -></em>
+            </a>
+            <a class="academy-tool-card" href="{{ url_for('cbt') }}">
+                <span class="tool-icon">P</span>
+                <strong>Practice</strong>
+                <small>Test your knowledge with smart practice.</small>
+                <em>Start -></em>
+            </a>
+            <a class="academy-tool-card" href="{{ url_for('chat') }}">
+                <span class="tool-icon">AI</span>
+                <strong>AI Assistant</strong>
+                <small>Your intelligent partner for instant support.</small>
+                <em>Ask Now -></em>
+            </a>
+            <a class="academy-tool-card" href="#competitions">
+                <span class="tool-icon">C</span>
+                <strong>Competitions</strong>
+                <small>Challenge yourself. Climb the leaderboards.</small>
+                <em>View -></em>
+            </a>
+        </section>
+
+        <section class="academy-content-grid">
+            <article class="academy-panel academy-journey-panel" id="journey">
+                <div class="panel-heading"><h2>Continue Your Journey</h2><a href="{{ url_for('documents') }}">View All</a></div>
+                <div class="journey-card">
+                    <div class="journey-art" aria-hidden="true"><span></span></div>
+                    <div class="journey-copy">
+                        <span class="course-tag">Law</span>
+                        <h3>Criminal Law Fundamentals</h3>
+                        <p>Understand the principles of criminal liability, offences against persons and property.</p>
+                        <div class="journey-progress"><i><b style="width: 72%"></b></i><span>72% Complete</span></div>
+                    </div>
+                    <a class="lesson-button" href="{{ url_for('documents') }}">Continue Lesson</a>
+                </div>
+            </article>
+
+            <article class="academy-panel academy-progress-panel" id="progress">
+                <div class="panel-heading"><h2>Your Progress</h2><a href="{{ url_for('usage_dashboard') }}">View All</a></div>
+                <div class="progress-tiles">
+                    <div><span>Lessons Completed</span><strong>24</strong><em>+12%</em></div>
+                    <div><span>Practice Score</span><strong>78%</strong><em>+8%</em></div>
+                    <div><span>Certificates Earned</span><strong>3</strong></div>
+                    <div><span>Study Time</span><strong>18h 42m</strong></div>
+                </div>
+            </article>
+
+            <article class="academy-panel academy-leaderboard" id="competitions">
+                <div class="panel-heading"><h2>Leaderboard</h2><button type="button">This Week</button></div>
+                <ol>
+                    <li><span>1</span><strong>ASP I. Ahmed</strong><em>2,450 XP</em></li>
+                    <li><span>2</span><strong>DSP M. Ibrahim</strong><em>2,180 XP</em></li>
+                    <li class="is-current"><span>3</span><strong>ASP Samuel</strong><em>1,950 XP</em></li>
+                    <li><span>4</span><strong>Insp. K. Musa</strong><em>1,780 XP</em></li>
+                    <li><span>5</span><strong>Sgt. A. John</strong><em>1,620 XP</em></li>
+                </ol>
+            </article>
+
+            <article class="academy-panel academy-recommended" id="recommended">
+                <div class="panel-heading"><h2>Recommended for You</h2><a href="{{ url_for('documents') }}">View All</a></div>
+                <div class="recommended-row">
+                    <a href="{{ url_for('documents') }}"><span>Cyber</span><strong>Cybercrime Basics</strong><small>12 Lessons</small></a>
+                    <a href="{{ url_for('documents') }}"><span>Procedure</span><strong>Arrest & Search</strong><small>8 Lessons</small></a>
+                    <a href="{{ url_for('documents') }}"><span>Investigation</span><strong>Case Investigation</strong><small>15 Lessons</small></a>
+                    <a href="{{ url_for('documents') }}"><span>Law</span><strong>Evidence Act Explained</strong><small>10 Lessons</small></a>
+                </div>
+            </article>
+
+            <article class="academy-panel academy-challenge-panel">
+                <div class="panel-heading"><h2>Daily Challenge</h2><span>12h 45m left</span></div>
+                <p>Answer 10 questions correctly and earn 50 XP.</p>
+                <a class="academy-btn academy-btn-primary" href="{{ url_for('cbt') }}">Start Challenge</a>
+            </article>
+        </section>
+    </main>
+</div>
 {% endblock %}
+
+
+
+

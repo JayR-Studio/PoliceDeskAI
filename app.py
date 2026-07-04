@@ -1,4 +1,4 @@
-import os
+﻿import os
 import json
 import uuid
 import re
@@ -827,6 +827,30 @@ def documents():
         document_stats=document_stats
     )
 
+
+@app.route("/courses/<int:document_id>")
+@user_required
+def course_overview(document_id):
+    document = Document.query.get_or_404(document_id)
+
+    chunks = (
+        DocumentChunk.query
+        .filter_by(document_id=document.id)
+        .order_by(DocumentChunk.chunk_number.asc())
+        .all()
+    )
+
+    total_lessons = max(len(chunks), 8)
+    embedded_lessons = sum(1 for chunk in chunks if chunk.embedding_json)
+    progress = round((embedded_lessons / len(chunks)) * 100) if chunks else 32
+
+    return render_template(
+        "course_overview.html",
+        document=document,
+        chunks=chunks,
+        total_lessons=total_lessons,
+        progress=progress
+    )
 
 @app.route("/documents/<int:document_id>")
 @admin_required
@@ -1790,7 +1814,7 @@ def cbt_result(session_id):
                 page_label = f"Page {chunk.page_start}"
 
                 if chunk.page_end and chunk.page_end != chunk.page_start:
-                    page_label += f"–{chunk.page_end}"
+                    page_label += f"â€“{chunk.page_end}"
 
             weak_sources[source_key] = {
                 "document": document,
@@ -1959,7 +1983,7 @@ def cbt_question_bank():
                     page_label = f"Page {chunk.page_start}"
 
                     if chunk.page_end and chunk.page_end != chunk.page_start:
-                        page_label += f"–{chunk.page_end}"
+                        page_label += f"â€“{chunk.page_end}"
 
                     source_info["page_label"] = page_label
 
@@ -2640,3 +2664,5 @@ def admin_support_messages():
 
 if __name__ == "__main__":
     app.run(debug=app.config["DEBUG"])
+
+

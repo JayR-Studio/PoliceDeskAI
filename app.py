@@ -1,7 +1,10 @@
-import os
+﻿import os
 import json
 import uuid
 import re
+import markdown
+import bleach
+from markupsafe import Markup
 from functools import wraps
 from dotenv import load_dotenv
 
@@ -19,9 +22,13 @@ from services.cbt_generator import distribute_questions, generate_question_bank_
 
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, session, send_from_directory, \
     Response
+from flask_wtf.csrf import CSRFProtect
 from werkzeug.utils import secure_filename
 from config import Config
-from models import db, Document, DocumentChunk, ChatSession, ChatMessage, CBTSession, CBTQuestion, CBTQuestionBank, SavedSummary
+from models import (db, Document, DocumentChunk, ChatSession, ChatMessage, CBTSession, CBTQuestion, CBTQuestionBank,
+                    SavedSummary, User, UserSubscription, UsageLog, UpgradeRequest, SupportMessage)
+from werkzeug.security import generate_password_hash, check_password_hash
+from functools import wraps
 from datetime import datetime, timedelta
 from sqlalchemy import text
 
@@ -30,8 +37,37 @@ ALLOWED_EXTENSIONS = {"pdf", "docx", "txt"}
 app = Flask(__name__)
 app.config.from_object(Config)
 
+csrf = CSRFProtect(app)
+
 if app.config["FLASK_ENV"] == "production" and app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite"):
     print("WARNING: SQLite is being used in production. Move to PostgreSQL before real deployment.")
+
+
+@app.template_filter("safe_markdown")
+def safe_markdown_filter(text):
+    if not text:
+        return ""
+
+    html = markdown.markdown(
+        text,
+        extensions=["nl2br", "sane_lists"]
+    )
+
+    allowed_tags = [
+        "p", "br", "strong", "em", "ul", "ol", "li",
+        "h1", "h2", "h3", "h4", "blockquote"
+    ]
+
+    allowed_attributes = {}
+
+    clean_html = bleach.clean(
+        html,
+        tags=allowed_tags,
+        attributes=allowed_attributes,
+        strip=True
+    )
+
+    return Markup(clean_html)
 
 
 @app.template_filter("fromjson")
@@ -53,6 +89,152 @@ os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
 def get_max_direct_upload_bytes():
     max_mb = int(os.getenv("MAX_DIRECT_UPLOAD_MB", "4"))
     return max_mb * 1024 * 1024
+
+
+PLAN_LIMITS = {
+    "free_trial": {
+        "ai_chat": 10,
+        "study_note": 1,
+        "cbt_exam": 2
+    },
+    "basic": {
+        "ai_chat": 50,
+        "study_note": 3,
+        "cbt_exam": 999999
+    },
+    "standard": {
+        "ai_chat": 150,
+        "study_note": 10,
+        "cbt_exam": 999999
+    },
+    "premium": {
+        "ai_chat": 300,
+        "study_note": 20,
+        "cbt_exam": 999999
+    }
+}
+
+
+PLAN_PRICES = {
+    "free_trial": 0,
+    "basic": 10000,
+    "standard": 20000,
+    "premium": 30000
+}
+
+
+def get_plan_duration_days(plan_name):
+    if plan_name == "free_trial":
+        return 7
+
+    return 365
+
+
+def get_active_subscription(user):
+    if not user:
+        return None
+
+    active_subscription = (
+        UserSubscription.query
+        .filter_by(user_id=user.id)
+        .order_by(UserSubscription.created_at.desc())
+        .first()
+    )
+
+    return active_subscription
+
+
+def clear_user_session():
+    session.pop("user_id", None)
+    session.pop("user_name", None)
+    session.pop("user_role", None)
+    session.pop("chat_session_id", None)
+    session.pop("typewriter_message_id", None)
+
+
+def clear_admin_session():
+    session.pop("is_admin", None)
+    session.pop("admin_login_time", None)
+
+
+def user_can_perform_action(action_type):
+    current_user = get_current_user()
+
+    if not current_user:
+        return False, "Please login to continue."
+
+    if current_user.account_status == "suspended":
+        return False, "Your account has been suspended. Please contact admin."
+
+    if current_user.account_status == "expired":
+        return False, "Your account has expired. Please renew your plan to continue."
+
+    if current_user.account_status == "pending":
+        return False, "Your account is pending approval. Please contact admin."
+
+    active_subscription = get_active_subscription(current_user)
+
+    if not active_subscription:
+        return False, "No active subscription found. Please contact admin."
+
+    if active_subscription.expires_at and active_subscription.expires_at < datetime.now():
+        current_user.account_status = "expired"
+        db.session.commit()
+        return False, "Your subscription has expired. Please renew your plan."
+
+    plan_name = active_subscription.plan_name or "free_trial"
+
+    plan_limits = PLAN_LIMITS.get(plan_name, PLAN_LIMITS["free_trial"])
+
+    allowed_limit = plan_limits.get(action_type, 0)
+
+    usage_log = get_or_create_usage_log(
+        user_id=current_user.id,
+        action_type=action_type
+    )
+
+    if usage_log.count >= allowed_limit:
+        friendly_action_names = {
+            "ai_chat": "AI chat questions",
+            "study_note": "study notes",
+            "cbt_exam": "CBT exams"
+        }
+
+        friendly_name = friendly_action_names.get(action_type, action_type.replace("_", " "))
+
+        return False, f"You have reached your monthly limit for {friendly_name}. Please upgrade your plan to continue."
+
+    return True, "Allowed"
+
+
+def get_user_plan_usage_summary(user):
+    active_subscription = get_active_subscription(user)
+
+    if active_subscription:
+        plan_name = active_subscription.plan_name or "free_trial"
+    else:
+        plan_name = "free_trial"
+
+    plan_limits = PLAN_LIMITS.get(plan_name, PLAN_LIMITS["free_trial"])
+
+    month, year = get_current_month_year()
+
+    usage_logs = (
+        UsageLog.query
+        .filter_by(user_id=user.id, month=month, year=year)
+        .all()
+    )
+
+    usage_summary = {
+        "ai_chat": 0,
+        "study_note": 0,
+        "cbt_exam": 0
+    }
+
+    for log in usage_logs:
+        usage_summary[log.action_type] = log.count
+
+    return active_subscription, plan_limits, usage_summary
 
 
 def clean_ai_answer_for_users(answer):
@@ -97,21 +279,122 @@ def uploaded_file_is_too_large(file):
 
 
 def get_or_create_chat_session():
+    user_id = session.get("user_id")
+
+    if not user_id:
+        return None
+
     chat_session_id = session.get("chat_session_id")
 
     if chat_session_id:
-        existing_session = ChatSession.query.get(chat_session_id)
+        existing_session = ChatSession.query.filter_by(
+            id=chat_session_id,
+            user_id=user_id
+        ).first()
 
         if existing_session:
             return existing_session
 
-    new_session = ChatSession(title="New Chat")
+    new_session = ChatSession(
+        title="New Chat",
+        user_id=user_id
+    )
+
     db.session.add(new_session)
     db.session.commit()
 
     session["chat_session_id"] = new_session.id
 
     return new_session
+
+
+def get_current_user():
+    user_id = session.get("user_id")
+
+    if not user_id:
+        return None
+
+    return User.query.get(user_id)
+
+
+def get_current_month_year():
+    now = datetime.utcnow()
+    return now.month, now.year
+
+
+def get_or_create_usage_log(user_id, action_type):
+    month, year = get_current_month_year()
+
+    usage_log = UsageLog.query.filter_by(
+        user_id=user_id,
+        action_type=action_type,
+        month=month,
+        year=year
+    ).first()
+
+    if usage_log:
+        return usage_log
+
+    usage_log = UsageLog(
+        user_id=user_id,
+        action_type=action_type,
+        month=month,
+        year=year,
+        count=0
+    )
+
+    db.session.add(usage_log)
+    db.session.flush()
+
+    return usage_log
+
+
+def record_user_usage(action_type):
+    user_id = session.get("user_id")
+
+    if not user_id:
+        return None
+
+    usage_log = get_or_create_usage_log(
+        user_id=user_id,
+        action_type=action_type
+    )
+
+    usage_log.count += 1
+    db.session.commit()
+
+    return usage_log
+
+
+def user_required(route_function):
+    @wraps(route_function)
+    def wrapper(*args, **kwargs):
+        user_id = session.get("user_id")
+
+        if not user_id:
+            flash("Please login to continue.", "error")
+            return redirect(url_for("login"))
+
+        if session.get("is_admin"):
+            clear_admin_session()
+
+        user = User.query.get(user_id)
+
+        if not user:
+            clear_user_session()
+
+            flash("Your session is no longer valid. Please login again.", "error")
+            return redirect(url_for("login"))
+
+        if user.account_status == "suspended":
+            clear_user_session()
+
+            flash("Your account has been suspended. Please contact admin.", "error")
+            return redirect(url_for("login"))
+
+        return route_function(*args, **kwargs)
+
+    return wrapper
 
 
 def is_admin_logged_in():
@@ -147,6 +430,8 @@ def admin_required(route_function):
         if not is_admin_logged_in():
             flash("Please login as admin to access that page.", "error")
             return redirect(url_for("admin_login"))
+
+        clear_user_session()
 
         return route_function(*args, **kwargs)
 
@@ -336,8 +621,23 @@ def allowed_file(filename):
 
 @app.route("/")
 def index():
+    current_user = get_current_user()
+    active_subscription = None
+    plan_name = "guest"
+
+    if current_user:
+        active_subscription = get_active_subscription(current_user)
+
+        if active_subscription:
+            plan_name = active_subscription.plan_name or "free_trial"
+        else:
+            plan_name = "free_trial"
+
     return render_template(
-        "index.html"
+        "index.html",
+        current_user=current_user,
+        active_subscription=active_subscription,
+        plan_name=plan_name
     )
 
 
@@ -354,10 +654,13 @@ def admin_login():
         admin_password = os.getenv("ADMIN_PASSWORD")
 
         if username == admin_username and password == admin_password:
+            clear_user_session()
+
             session["is_admin"] = True
             session["admin_login_time"] = datetime.now().isoformat()
+
             flash("Admin login successful.", "success")
-            return redirect(url_for("documents"))
+            return redirect(url_for("admin_dashboard"))
 
         flash("Invalid admin username or password.", "error")
 
@@ -366,8 +669,8 @@ def admin_login():
 
 @app.route("/admin/logout", methods=["POST"])
 def admin_logout():
-    session.pop("is_admin", None)
-    session.pop("admin_login_time", None)
+    clear_admin_session()
+
     flash("Admin logged out successfully.", "success")
     return redirect(url_for("index"))
 
@@ -482,6 +785,7 @@ def admin_upload():
 
 
 @app.route("/documents")
+@user_required
 def documents():
     all_documents = Document.query.order_by(Document.created_at.desc()).all()
 
@@ -523,6 +827,30 @@ def documents():
         document_stats=document_stats
     )
 
+
+@app.route("/courses/<int:document_id>")
+@user_required
+def course_overview(document_id):
+    document = Document.query.get_or_404(document_id)
+
+    chunks = (
+        DocumentChunk.query
+        .filter_by(document_id=document.id)
+        .order_by(DocumentChunk.chunk_number.asc())
+        .all()
+    )
+
+    total_lessons = max(len(chunks), 8)
+    embedded_lessons = sum(1 for chunk in chunks if chunk.embedding_json)
+    progress = round((embedded_lessons / len(chunks)) * 100) if chunks else 32
+
+    return render_template(
+        "course_overview.html",
+        document=document,
+        chunks=chunks,
+        total_lessons=total_lessons,
+        progress=progress
+    )
 
 @app.route("/documents/<int:document_id>")
 @admin_required
@@ -588,11 +916,11 @@ def delete_document(document_id):
 
 
 @app.route("/chat", methods=["GET", "POST"])
+@user_required
 def chat():
     chat_session = get_or_create_chat_session()
     answer_style = "auto"
     latest_results = []
-    rag_answer = None
 
     if request.method == "POST":
         query = request.form.get("query", "").strip()
@@ -602,12 +930,19 @@ def chat():
             flash("Please enter a question.", "error")
             return redirect(url_for("chat"))
 
+        can_use_chat, limit_message = user_can_perform_action("ai_chat")
+
+        if not can_use_chat:
+            flash(limit_message, "error")
+            return redirect(url_for("chat"))
+
         user_message = ChatMessage(
             session_id=chat_session.id,
             role="user",
             content=query,
             answer_style=answer_style
         )
+
         db.session.add(user_message)
         db.session.commit()
 
@@ -615,8 +950,13 @@ def chat():
             latest_results = semantic_search(query, limit=5)
 
             if not latest_results:
-                assistant_text = "I could not find relevant information in the uploaded police documents. You may need to upload or generate embeddings for the right document."
+                assistant_text = (
+                    "I could not find relevant information in the uploaded police documents. "
+                    "You may need to upload the right document or generate embeddings for it."
+                )
                 sources = []
+                should_record_usage = False
+
             else:
                 recent_history = (
                     ChatMessage.query
@@ -637,6 +977,7 @@ def chat():
 
                 assistant_text = clean_ai_answer_for_users(rag_answer["answer"])
                 sources = rag_answer["sources"]
+                should_record_usage = True
 
             assistant_message = ChatMessage(
                 session_id=chat_session.id,
@@ -645,8 +986,14 @@ def chat():
                 answer_style=answer_style,
                 sources_json=json.dumps(sources)
             )
+
             db.session.add(assistant_message)
             db.session.commit()
+
+            session["typewriter_message_id"] = assistant_message.id
+
+            if should_record_usage:
+                record_user_usage("ai_chat")
 
         except Exception as e:
             db.session.rollback()
@@ -657,6 +1004,7 @@ def chat():
                 content=f"AI answer failed: {str(e)}",
                 answer_style=answer_style
             )
+
             db.session.add(error_message)
             db.session.commit()
 
@@ -671,15 +1019,19 @@ def chat():
         .all()
     )
 
+    typewriter_message_id = session.pop("typewriter_message_id", None)
+
     return render_template(
         "chat.html",
         messages=messages,
         answer_style=answer_style,
-        latest_results=latest_results
+        latest_results=latest_results,
+        typewriter_message_id=typewriter_message_id
     )
 
 
 @app.route("/chat/clear", methods=["POST"])
+@user_required
 def clear_chat():
     chat_session_id = session.get("chat_session_id")
 
@@ -907,6 +1259,7 @@ def full_reset():
 
 
 @app.route("/source/<int:chunk_id>")
+@user_required
 def view_source(chunk_id):
     chunk = DocumentChunk.query.get_or_404(chunk_id)
 
@@ -972,6 +1325,7 @@ def read_document(document_id):
 
 
 @app.route("/documents/<int:document_id>/view-original")
+@user_required
 def view_original_document(document_id):
     document = Document.query.get_or_404(document_id)
 
@@ -1116,8 +1470,11 @@ def health_check():
 
 
 @app.route("/cbt", methods=["GET", "POST"])
+@user_required
 def cbt():
     documents = Document.query.order_by(Document.created_at.desc()).all()
+
+    current_user = get_current_user()
 
     document_question_counts = {}
 
@@ -1128,6 +1485,7 @@ def cbt():
 
     recent_sessions = (
         CBTSession.query
+        .filter_by(user_id=current_user.id)
         .filter(CBTSession.score.isnot(None))
         .order_by(CBTSession.created_at.desc())
         .limit(5)
@@ -1136,6 +1494,7 @@ def cbt():
 
     latest_completed_session = (
         CBTSession.query
+        .filter_by(user_id=current_user.id)
         .filter(CBTSession.score.isnot(None))
         .order_by(CBTSession.completed_at.desc())
         .first()
@@ -1205,6 +1564,12 @@ def cbt():
             )
             return redirect(url_for("cbt"))
 
+        can_start_cbt, limit_message = user_can_perform_action("cbt_exam")
+
+        if not can_start_cbt:
+            flash(limit_message, "error")
+            return redirect(url_for("cbt"))
+
         selected_titles = [document.title for document in selected_document_objects]
 
         session_title = " + ".join(selected_titles[:2])
@@ -1213,6 +1578,7 @@ def cbt():
             session_title += f" + {len(selected_titles) - 2} more"
 
         cbt_session = CBTSession(
+            user_id=current_user.id,
             title=session_title,
             selected_document_ids=",".join(selected_documents),
             total_questions=question_count,
@@ -1262,6 +1628,8 @@ def cbt():
         cbt_session.total_questions = total_selected_questions
         db.session.commit()
 
+        record_user_usage("cbt_exam")
+
         flash(f"CBT exam started with {total_selected_questions} questions.", "success")
         return redirect(url_for("take_cbt", session_id=cbt_session.id))
 
@@ -1275,8 +1643,14 @@ def cbt():
 
 
 @app.route("/cbt/<int:session_id>")
+@user_required
 def take_cbt(session_id):
-    cbt_session = CBTSession.query.get_or_404(session_id)
+    current_user = get_current_user()
+
+    cbt_session = CBTSession.query.filter_by(
+        id=session_id,
+        user_id=current_user.id
+    ).first_or_404()
 
     questions = (
         CBTQuestion.query
@@ -1348,8 +1722,14 @@ def generate_cbt_bank(document_id):
 
 
 @app.route("/cbt/<int:session_id>/submit", methods=["POST"])
+@user_required
 def submit_cbt(session_id):
-    cbt_session = CBTSession.query.get_or_404(session_id)
+    current_user = get_current_user()
+
+    cbt_session = CBTSession.query.filter_by(
+        id=session_id,
+        user_id=current_user.id
+    ).first_or_404()
 
     questions = (
         CBTQuestion.query
@@ -1379,7 +1759,7 @@ def submit_cbt(session_id):
     cbt_session.score = score
     cbt_session.percentage = percentage
     cbt_session.status = "completed"
-    cbt_session.completed_at = datetime.utcnow()
+    cbt_session.completed_at = datetime.now()
 
     db.session.commit()
 
@@ -1388,8 +1768,14 @@ def submit_cbt(session_id):
 
 
 @app.route("/cbt/<int:session_id>/result")
+@user_required
 def cbt_result(session_id):
-    cbt_session = CBTSession.query.get_or_404(session_id)
+    current_user = get_current_user()
+
+    cbt_session = CBTSession.query.filter_by(
+        id=session_id,
+        user_id=current_user.id
+    ).first_or_404()
 
     questions = (
         CBTQuestion.query
@@ -1428,7 +1814,7 @@ def cbt_result(session_id):
                 page_label = f"Page {chunk.page_start}"
 
                 if chunk.page_end and chunk.page_end != chunk.page_start:
-                    page_label += f"–{chunk.page_end}"
+                    page_label += f"â€“{chunk.page_end}"
 
             weak_sources[source_key] = {
                 "document": document,
@@ -1597,7 +1983,7 @@ def cbt_question_bank():
                     page_label = f"Page {chunk.page_start}"
 
                     if chunk.page_end and chunk.page_end != chunk.page_start:
-                        page_label += f"–{chunk.page_end}"
+                        page_label += f"â€“{chunk.page_end}"
 
                     source_info["page_label"] = page_label
 
@@ -1642,11 +2028,15 @@ def delete_cbt_bank_question(question_id):
 
 
 @app.route("/summaries", methods=["GET", "POST"])
+@user_required
 def summaries():
+    current_user = get_current_user()
+
     documents = Document.query.order_by(Document.created_at.desc()).all()
 
     recent_summaries = (
         SavedSummary.query
+        .filter_by(user_id=current_user.id)
         .order_by(SavedSummary.created_at.desc())
         .limit(8)
         .all()
@@ -1665,7 +2055,14 @@ def summaries():
             flash("Selected document was not found.", "error")
             return redirect(url_for("summaries"))
 
+        can_generate_summary, limit_message = user_can_perform_action("study_note")
+
+        if not can_generate_summary:
+            flash(limit_message, "error")
+            return redirect(url_for("summaries"))
+
         saved_summary = SavedSummary(
+            user_id=current_user.id,
             document_id=document.id,
             title=f"Study Notes: {document.title}",
             summary_type="full_document",
@@ -1682,6 +2079,8 @@ def summaries():
             saved_summary.status = "ready"
 
             db.session.commit()
+
+            record_user_usage("study_note")
 
             flash("Summary generated successfully.", "success")
             return redirect(url_for("view_summary", summary_id=saved_summary.id))
@@ -1704,8 +2103,14 @@ def summaries():
 
 
 @app.route("/summaries/<int:summary_id>")
+@user_required
 def view_summary(summary_id):
-    summary = SavedSummary.query.get_or_404(summary_id)
+    current_user = get_current_user()
+
+    summary = SavedSummary.query.filter_by(
+        id=summary_id,
+        user_id=current_user.id
+    ).first_or_404()
 
     return render_template(
         "summary_detail.html",
@@ -1730,5 +2135,534 @@ def delete_summary(summary_id):
     return redirect(url_for("summaries"))
 
 
+# --------------------------------------------------------------------------------------------------------------
+#                                    AUTH FEATURES
+# ---------------------------------------------------------------------------------------------------------------
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if session.get("user_id"):
+        return redirect(url_for("index"))
+
+    if request.method == "POST":
+        full_name = request.form.get("full_name", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "").strip()
+        confirm_password = request.form.get("confirm_password", "").strip()
+
+        if not full_name or not email or not password:
+            flash("Please fill in all required fields.", "error")
+            return redirect(url_for("register"))
+
+        if password != confirm_password:
+            flash("Passwords do not match.", "error")
+            return redirect(url_for("register"))
+
+        if len(password) < 8:
+            flash("Password must be at least 8 characters long.", "error")
+            return redirect(url_for("register"))
+
+        existing_user = User.query.filter_by(email=email).first()
+
+        if existing_user:
+            flash("An account with this email already exists.", "error")
+            return redirect(url_for("register"))
+
+        new_user = User(
+            full_name=full_name,
+            email=email,
+            password_hash=generate_password_hash(password),
+            role="user",
+            account_status="trial"
+        )
+
+        db.session.add(new_user)
+        db.session.flush()
+
+        trial_subscription = UserSubscription(
+            user_id=new_user.id,
+            plan_name="free_trial",
+            payment_status="active",
+            amount_paid=0,
+            currency="NGN",
+            starts_at=datetime.now(),
+            expires_at=datetime.now() + timedelta(days=7)
+        )
+
+        db.session.add(trial_subscription)
+        db.session.commit()
+
+        clear_admin_session()
+
+        session["user_id"] = new_user.id
+        session["user_name"] = new_user.full_name
+        session["user_role"] = new_user.role
+
+        flash("Account created successfully. Welcome to PoliceDesk AI.", "success")
+        return redirect(url_for("index"))
+
+    return render_template("register.html")
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if session.get("user_id"):
+        return redirect(url_for("index"))
+
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "").strip()
+
+        if not email or not password:
+            flash("Please enter your email and password.", "error")
+            return redirect(url_for("login"))
+
+        user = User.query.filter_by(email=email).first()
+
+        if user and user.locked_until and user.locked_until > datetime.now():
+            flash("Too many failed login attempts. Please try again later.", "error")
+            return redirect(url_for("login"))
+
+        if not user or not check_password_hash(user.password_hash, password):
+            if user:
+                user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+
+                if user.failed_login_attempts >= 5:
+                    user.locked_until = datetime.now() + timedelta(minutes=10)
+                    user.failed_login_attempts = 0
+
+                db.session.commit()
+
+            flash("Invalid email or password.", "error")
+            return redirect(url_for("login"))
+
+        if user.account_status == "suspended":
+            flash("Your account has been suspended. Please contact admin.", "error")
+            return redirect(url_for("login"))
+
+        clear_admin_session()
+
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        user.last_login = datetime.now()
+        db.session.commit()
+
+        session["user_id"] = user.id
+        session["user_name"] = user.full_name
+        session["user_role"] = user.role
+
+        flash("Login successful.", "success")
+        return redirect(url_for("index"))
+
+    return render_template("login.html")
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    clear_user_session()
+
+    flash("You have been logged out.", "success")
+    return redirect(url_for("login"))
+
+
+@app.route("/usage")
+@user_required
+def usage_dashboard():
+    current_user = get_current_user()
+
+    if not current_user:
+        flash("Please login to continue.", "error")
+        return redirect(url_for("login"))
+
+    month, year = get_current_month_year()
+
+    active_subscription, plan_limits, usage_summary = get_user_plan_usage_summary(current_user)
+
+    return render_template(
+        "usage.html",
+        current_user=current_user,
+        usage_summary=usage_summary,
+        plan_limits=plan_limits,
+        month=month,
+        year=year,
+        active_subscription=active_subscription,
+        now=datetime.now()
+    )
+
+
+# --------------------------------------------------------------------------------------------------------------
+#                                    ADMIN PAYMENT FEATURES
+# ---------------------------------------------------------------------------------------------------------------
+
+
+@app.route("/admin/users")
+@admin_required
+def admin_users():
+    users = User.query.order_by(User.created_at.desc()).all()
+
+    user_subscriptions = {}
+
+    for user in users:
+        latest_subscription = (
+            UserSubscription.query
+            .filter_by(user_id=user.id)
+            .order_by(UserSubscription.created_at.desc())
+            .first()
+        )
+
+        user_subscriptions[user.id] = latest_subscription
+
+    return render_template(
+        "admin_users.html",
+        users=users,
+        user_subscriptions=user_subscriptions
+    )
+
+
+@app.route("/admin/users/<int:user_id>")
+@admin_required
+def admin_user_detail(user_id):
+    user = User.query.get_or_404(user_id)
+
+    subscriptions = (
+        UserSubscription.query
+        .filter_by(user_id=user.id)
+        .order_by(UserSubscription.created_at.desc())
+        .all()
+    )
+
+    latest_subscription = subscriptions[0] if subscriptions else None
+
+    month, year = get_current_month_year()
+
+    usage_logs = (
+        UsageLog.query
+        .filter_by(user_id=user.id, month=month, year=year)
+        .all()
+    )
+
+    usage_summary = {
+        "ai_chat": 0,
+        "study_note": 0,
+        "cbt_exam": 0
+    }
+
+    for log in usage_logs:
+        usage_summary[log.action_type] = log.count
+
+    return render_template(
+        "admin_user_detail.html",
+        user=user,
+        subscriptions=subscriptions,
+        latest_subscription=latest_subscription,
+        usage_summary=usage_summary,
+        month=month,
+        year=year
+    )
+
+
+@app.route("/admin/users/<int:user_id>/subscription", methods=["POST"])
+@admin_required
+def update_user_subscription(user_id):
+    user = User.query.get_or_404(user_id)
+
+    plan_name = request.form.get("plan_name", "free_trial").strip()
+    payment_status = request.form.get("payment_status", "active").strip()
+
+    allowed_plans = ["free_trial", "basic", "standard", "premium"]
+    allowed_statuses = ["pending", "active", "expired"]
+
+    if plan_name not in allowed_plans:
+        flash("Invalid plan selected.", "error")
+        return redirect(url_for("admin_users"))
+
+    if payment_status not in allowed_statuses:
+        flash("Invalid payment status selected.", "error")
+        return redirect(url_for("admin_users"))
+
+    duration_days = get_plan_duration_days(plan_name)
+
+    new_subscription = UserSubscription(
+        user_id=user.id,
+        plan_name=plan_name,
+        payment_status=payment_status,
+        amount_paid=PLAN_PRICES.get(plan_name, 0),
+        currency="NGN",
+        starts_at=datetime.utcnow(),
+        expires_at=datetime.utcnow() + timedelta(days=duration_days)
+    )
+
+    db.session.add(new_subscription)
+
+    if payment_status == "active":
+        user.account_status = "active"
+    elif payment_status == "expired":
+        user.account_status = "expired"
+    else:
+        user.account_status = "pending"
+
+    db.session.commit()
+
+    flash(f"{user.full_name}'s subscription has been updated.", "success")
+    return redirect(url_for("admin_user_detail", user_id=user.id))
+
+
+@app.route("/admin/users/<int:user_id>/status", methods=["POST"])
+@admin_required
+def update_user_status(user_id):
+    user = User.query.get_or_404(user_id)
+
+    new_status = request.form.get("account_status", "").strip()
+
+    allowed_statuses = ["trial", "active", "pending", "expired", "suspended"]
+
+    if new_status not in allowed_statuses:
+        flash("Invalid account status.", "error")
+        return redirect(url_for("admin_users"))
+
+    user.account_status = new_status
+    db.session.commit()
+
+    flash(f"{user.full_name}'s account status has been updated.", "success")
+    return redirect(url_for("admin_user_detail", user_id=user.id))
+
+
+@app.route("/upgrade", methods=["GET", "POST"])
+@user_required
+def upgrade():
+    current_user = get_current_user()
+
+    if not current_user:
+        flash("Please login to continue.", "error")
+        return redirect(url_for("login"))
+
+    if request.method == "POST":
+        requested_plan = request.form.get("requested_plan", "").strip()
+        payment_reference = request.form.get("payment_reference", "").strip()
+        message = request.form.get("message", "").strip()
+
+        allowed_plans = ["basic", "standard", "premium"]
+
+        if requested_plan not in allowed_plans:
+            flash("Please select a valid upgrade plan.", "error")
+            return redirect(url_for("upgrade"))
+
+        upgrade_request = UpgradeRequest(
+            user_id=current_user.id,
+            requested_plan=requested_plan,
+            payment_reference=payment_reference if payment_reference else None,
+            message=message if message else None,
+            status="pending"
+        )
+
+        db.session.add(upgrade_request)
+        db.session.commit()
+
+        flash("Upgrade request submitted successfully. Admin will review your payment.", "success")
+        return redirect(url_for("usage_dashboard"))
+
+    return render_template("upgrade.html")
+
+
+@app.route("/admin/upgrade-requests")
+@admin_required
+def admin_upgrade_requests():
+    requests = (
+        UpgradeRequest.query
+        .order_by(UpgradeRequest.created_at.desc())
+        .all()
+    )
+
+    return render_template(
+        "admin_upgrade_requests.html",
+        upgrade_requests=requests
+    )
+
+
+@app.route("/admin/upgrade-requests/<int:request_id>/status", methods=["POST"])
+@admin_required
+def update_upgrade_request_status(request_id):
+    upgrade_request = UpgradeRequest.query.get_or_404(request_id)
+
+    new_status = request.form.get("status", "").strip()
+
+    allowed_statuses = ["pending", "approved", "rejected"]
+
+    if new_status not in allowed_statuses:
+        flash("Invalid request status.", "error")
+        return redirect(url_for("admin_upgrade_requests"))
+
+    if upgrade_request.status == "approved" and new_status == "approved":
+        flash("This request has already been approved.", "error")
+        return redirect(url_for("admin_upgrade_requests"))
+
+    user = User.query.get(upgrade_request.user_id)
+
+    if not user:
+        flash("User attached to this upgrade request was not found.", "error")
+        return redirect(url_for("admin_upgrade_requests"))
+
+    try:
+        upgrade_request.status = new_status
+        upgrade_request.reviewed_at = datetime.utcnow()
+
+        if new_status == "approved":
+            requested_plan = upgrade_request.requested_plan
+
+            allowed_plans = ["basic", "standard", "premium"]
+
+            if requested_plan not in allowed_plans:
+                flash("Invalid requested plan. Cannot approve this request.", "error")
+                return redirect(url_for("admin_upgrade_requests"))
+
+            duration_days = get_plan_duration_days(requested_plan)
+
+            new_subscription = UserSubscription(
+                user_id=user.id,
+                plan_name=requested_plan,
+                payment_status="active",
+                amount_paid=PLAN_PRICES.get(requested_plan, 0),
+                currency="NGN",
+                starts_at=datetime.utcnow(),
+                expires_at=datetime.utcnow() + timedelta(days=duration_days)
+            )
+
+            db.session.add(new_subscription)
+
+            user.account_status = "active"
+
+            flash(
+                f"{user.full_name}'s {requested_plan.replace('_', ' ').title()} plan has been activated.",
+                "success"
+            )
+
+        elif new_status == "rejected":
+            flash("Upgrade request rejected.", "success")
+
+        else:
+            flash("Upgrade request returned to pending.", "success")
+
+        db.session.commit()
+
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Failed to update upgrade request: {str(e)}", "error")
+
+    return redirect(url_for("admin_upgrade_requests"))
+
+
+@app.route("/admin/dashboard")
+@admin_required
+def admin_dashboard():
+    month, year = get_current_month_year()
+
+    total_users = User.query.count()
+
+    active_users = User.query.filter_by(account_status="active").count()
+    trial_users = User.query.filter_by(account_status="trial").count()
+    pending_users = User.query.filter_by(account_status="pending").count()
+    expired_users = User.query.filter_by(account_status="expired").count()
+    suspended_users = User.query.filter_by(account_status="suspended").count()
+
+    pending_upgrade_requests = UpgradeRequest.query.filter_by(status="pending").count()
+    approved_upgrade_requests = UpgradeRequest.query.filter_by(status="approved").count()
+    rejected_upgrade_requests = UpgradeRequest.query.filter_by(status="rejected").count()
+
+    monthly_usage_logs = (
+        UsageLog.query
+        .filter_by(month=month, year=year)
+        .all()
+    )
+
+    monthly_usage = {
+        "ai_chat": 0,
+        "study_note": 0,
+        "cbt_exam": 0
+    }
+
+    for log in monthly_usage_logs:
+        if log.action_type in monthly_usage:
+            monthly_usage[log.action_type] += log.count
+
+    recent_users = (
+        User.query
+        .order_by(User.created_at.desc())
+        .limit(5)
+        .all()
+    )
+
+    recent_upgrade_requests = (
+        UpgradeRequest.query
+        .order_by(UpgradeRequest.created_at.desc())
+        .limit(5)
+        .all()
+    )
+
+    return render_template(
+        "admin_dashboard.html",
+        total_users=total_users,
+        active_users=active_users,
+        trial_users=trial_users,
+        pending_users=pending_users,
+        expired_users=expired_users,
+        suspended_users=suspended_users,
+        pending_upgrade_requests=pending_upgrade_requests,
+        approved_upgrade_requests=approved_upgrade_requests,
+        rejected_upgrade_requests=rejected_upgrade_requests,
+        monthly_usage=monthly_usage,
+        month=month,
+        year=year,
+        recent_users=recent_users,
+        recent_upgrade_requests=recent_upgrade_requests
+    )
+
+
+@app.route("/support", methods=["GET", "POST"])
+@user_required
+def support():
+    current_user = get_current_user()
+
+    if request.method == "POST":
+        subject = request.form.get("subject", "").strip()
+        message = request.form.get("message", "").strip()
+
+        if not subject or not message:
+            flash("Please enter both subject and message.", "error")
+            return redirect(url_for("support"))
+
+        support_message = SupportMessage(
+            user_id=current_user.id,
+            subject=subject,
+            message=message,
+            status="open"
+        )
+
+        db.session.add(support_message)
+        db.session.commit()
+
+        flash("Your message has been sent to the developer.", "success")
+        return redirect(url_for("support"))
+
+    return render_template("support.html")
+
+
+@app.route("/admin/support")
+@admin_required
+def admin_support_messages():
+    messages = (
+        SupportMessage.query
+        .order_by(SupportMessage.created_at.desc())
+        .all()
+    )
+
+    return render_template(
+        "admin_support_messages.html",
+        messages=messages
+    )
+
+
 if __name__ == "__main__":
     app.run(debug=app.config["DEBUG"])
+
+

@@ -1,9 +1,9 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PoliceDesk AI</title>
+    <title>Phylax Academy</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link rel="manifest" href="/manifest.json?v=3">
 
@@ -16,33 +16,49 @@
     <meta name="theme-color" content="#020817">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-title" content="PoliceDesk AI">
+    <meta name="apple-mobile-web-app-title" content="Phylax Academy">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
 <body class="{% block body_class %}{% endblock %}">
 
 <div class="app-shell">
+    <input class="global-nav-toggle" type="checkbox" id="globalNavToggle" aria-label="Toggle navigation">
+    <header class="global-mobile-bar" aria-label="Mobile navigation bar">
+        <label class="global-menu-button" for="globalNavToggle" aria-label="Open navigation">
+            <span></span><span></span><span></span>
+        </label>
+        <a class="global-mobile-brand" href="{{ url_for('index') }}">
+            <strong>Phylax</strong><span>Academy</span>
+        </a>
+        <a class="global-mobile-action" href="{{ url_for('usage_dashboard') }}" aria-label="Profile">PX</a>
+    </header>
+    <label class="global-mobile-scrim" for="globalNavToggle" aria-hidden="true"></label>
     <aside class="sidebar">
-        <div class="brand">
-            <div class="brand-icon brand-logo-icon">
+        <div class="brand phylax-brand">
+            <div class="brand-icon brand-logo-icon phylax-mark">
                 <img
                         src="{{ url_for('static', filename='icons/icon-192.png') }}"
-                        alt="PoliceDesk AI logo"
+                        alt="Phylax Academy logo"
                 >
             </div>
             <div>
-                <h1>PoliceDesk <span>AI</span></h1>
-                <p>Official document assistant</p>
+                <h1>Phylax <span>Academy</span></h1>
+                <p>The Protector's Academy</p>
             </div>
         </div>
 
         <nav>
-            <a href="{{ url_for('index') }}">Dashboard</a>
-            <a href="{{ url_for('chat') }}">Ask Manual</a>
-            <a href="{{ url_for('documents') }}">Library</a>
+            <a href="{{ url_for('index') }}" class="{% if request.endpoint == 'index' %}active{% endif %}"><span class="mobile-nav-glyph">H</span><span>Home</span></a>
+            <a href="{{ url_for('documents') }}" class="{% if request.endpoint in ['documents', 'document_detail', 'read_document', 'course_overview'] %}active{% endif %}"><span class="mobile-nav-glyph">L</span><span>Learn</span></a>
+            <a href="{{ url_for('cbt') }}" class="{% if request.endpoint in ['cbt', 'take_cbt', 'cbt_result'] %}active{% endif %}"><span class="mobile-nav-glyph">P</span><span>Practice</span></a>
+            <a href="{{ url_for('chat') }}" class="{% if request.endpoint == 'chat' %}active{% endif %}"><span class="mobile-nav-glyph">AI</span><span>Ask AI</span></a>
+            <a href="{{ url_for('index') }}#competitions" class="mobile-nav-only"><span class="mobile-nav-glyph">C</span><span>Competitions</span></a>
+            <a href="{{ url_for('index') }}#progress" class="mobile-nav-only"><span class="mobile-nav-glyph">G</span><span>Progress</span></a>
+            <a href="{{ url_for('usage_dashboard') }}" class="mobile-nav-only {% if request.endpoint == 'usage_dashboard' %}active{% endif %}"><span class="mobile-nav-glyph">PX</span><span>Profile</span></a>
+            <a href="{{ url_for('summaries') }}" class="nav-study-notes {% if request.endpoint in ['summaries', 'view_summary'] %}active{% endif %}"><span class="mobile-nav-glyph">S</span><span>Study Notes</span></a>
 
             {% if session.get("is_admin") %}
-            <a href="{{ url_for('admin_upload') }}">Upload Documents</a>
+            <a href="{{ url_for('admin_upload') }}" class="nav-admin-studio {% if request.endpoint == 'admin_upload' %}active{% endif %}"><span class="mobile-nav-glyph">A</span><span>Admin Studio</span></a>
             {% endif %}
         </nav>
         {% if session.get("is_admin") %}
@@ -52,21 +68,21 @@
         {% endif %}
 
         <div class="sidebar-note">
-            <strong>Secure reference tool</strong>
-            <p>Answers should be verified against official procedure.</p>
+            <strong>Learn. Practice. Protect.</strong>
+            <p>Complex materials, transformed into clear self-paced learning.</p>
         </div>
     </aside>
 
     <main class="main-content">
         <header class="topbar">
             <div>
-                <p class="eyebrow">Trusted. Secure. Built for policing.</p>
+                <p class="eyebrow">Formal learning for protectors</p>
                 <h2>{% block page_title %}{% endblock %}</h2>
             </div>
 
             <div class="theme-bar">
                 <button type="button" class="theme-toggle" data-theme-toggle>
-                    <span class="theme-toggle-icon" data-theme-icon>☀️</span>
+                    <span class="theme-toggle-icon" data-theme-icon>â˜€ï¸</span>
                     <span data-theme-label>Light</span>
                 </button>
             </div>
@@ -99,3 +115,4 @@
 </script>
 </body>
 </html>
+

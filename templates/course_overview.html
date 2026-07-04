@@ -1,0 +1,169 @@
+﻿{% extends "base.html" %}
+
+{% block body_class %}course-overview-page{% endblock %}
+{% block page_title %}Course Overview{% endblock %}
+
+{% block content %}
+<section class="course-overview-shell">
+    <a class="course-back-link" href="{{ url_for('documents') }}">Back to Learn</a>
+
+    <section class="course-overview-hero">
+        <div class="course-hero-copy">
+            <span class="course-kicker">Phylax Academy Course</span>
+            <h1>{{ document.title or "Criminal Law Fundamentals" }}</h1>
+            <p>
+                Build practical competence through structured lessons, applied scenarios,
+                guided reflection, and focused practice designed for professional protectors.
+            </p>
+            <div class="course-hero-meta">
+                <span>{{ document.category or "Law" }}</span>
+                <span>{% if total_lessons > 12 %}Intermediate{% else %}Beginner{% endif %}</span>
+                <span>{{ total_lessons }} lessons</span>
+                <span>{{ total_lessons * 8 }} min</span>
+            </div>
+            <div class="course-hero-progress">
+                <div><span>Course progress</span><strong>{{ progress }}%</strong></div>
+                <i><b style="width: {{ progress }}%"></b></i>
+            </div>
+            <a class="course-primary-btn" href="#course-modules">{% if progress > 0 %}Continue Course{% else %}Start Course{% endif %}</a>
+        </div>
+        <div class="course-hero-cover" aria-hidden="true">
+            <span>{{ document.category or "Course" }}</span>
+        </div>
+    </section>
+
+    <section class="course-overview-grid">
+        <main class="course-overview-main">
+            <section class="course-stat-grid" aria-label="Course stats">
+                <article><span>Lessons</span><strong>{{ total_lessons }}</strong></article>
+                <article><span>Modules</span><strong>4</strong></article>
+                <article><span>Estimated time</span><strong>{{ total_lessons * 8 }}m</strong></article>
+                <article><span>Practice questions</span><strong>50</strong></article>
+            </section>
+
+            <section class="course-overview-panel">
+                <div class="course-section-heading">
+                    <span>About This Course</span>
+                    <h2>What you will learn</h2>
+                </div>
+                <p>
+                    This course translates complex operational knowledge into a clear learning path.
+                    You will study core principles, work through field-oriented examples, test your
+                    understanding with short checks, and prepare for confident application in real situations.
+                </p>
+            </section>
+
+            <section class="course-overview-panel" id="course-modules">
+                <div class="course-section-heading">
+                    <span>Modules</span>
+                    <h2>Your course roadmap</h2>
+                </div>
+
+                {% set modules = [
+                    ('Module 1', 'Foundations and Key Principles', 'Understand the core ideas, terms, and professional standards behind this course.', '3 lessons', '24 min', 'In progress'),
+                    ('Module 2', 'Applied Field Scenarios', 'Translate theory into judgment through practical case-based examples.', '3 lessons', '26 min', 'Available'),
+                    ('Module 3', 'Decision Making and Procedure', 'Practice structured thinking for lawful, safe, and accountable action.', '2 lessons', '18 min', 'Locked'),
+                    ('Module 4', 'Review and Knowledge Check', 'Consolidate learning with a final review and short practice assessment.', '2 lessons', '20 min', 'Locked')
+                ] %}
+                {% set lesson_types = ['Reading', 'Scenario', 'Quiz'] %}
+
+                <div class="course-module-list" data-course-modules>
+                    {% for module_number, module_title, module_description, lesson_count, module_time, module_status in modules %}
+                    {% set module_index = loop.index %}
+                    <details class="course-module-card" {% if module_index == 1 %}open{% endif %}>
+                        <summary class="module-card-header">
+                            <div class="module-title-group">
+                                <span>{{ module_number }}</span>
+                                <h3>{{ module_title }}</h3>
+                                <p>{{ module_description }}</p>
+                            </div>
+                            <div class="module-summary">
+                                <strong>{{ lesson_count }}</strong>
+                                <span>{{ module_time }}</span>
+                                <em class="status-{{ module_status|lower|replace(' ', '-') }}">{{ module_status }}</em>
+                            </div>
+                            <span class="module-chevron" aria-hidden="true"></span>
+                        </summary>
+
+                        <div class="module-accordion-body">
+                            <p>{{ module_description }}</p>
+                            <div class="lesson-row-list">
+                                {% for index in range(1, 4) %}
+                                {% set lesson_status = 'Completed' if module_index == 1 and index == 1 else ('Available' if module_index <= 2 else 'Locked') %}
+                                <div class="lesson-row">
+                                    <div>
+                                        <strong>{{ module_title }}: Lesson {{ index }}</strong>
+                                        <span>{{ lesson_types[(index - 1) % 3] }} - {{ 6 + index }} min</span>
+                                    </div>
+                                    <em class="lesson-status status-{{ lesson_status|lower }}">{{ lesson_status }}</em>
+                                    <a href="#" aria-disabled="{{ 'true' if lesson_status == 'Locked' else 'false' }}">Start</a>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    </details>
+                    {% endfor %}
+                </div>
+            </section>
+        </main>
+
+        <aside class="course-side-panel" aria-label="Course side panel">
+            <section class="course-side-card progress-card">
+                <span>Course Progress</span>
+                <strong>{{ progress }}%</strong>
+                <i><b style="width: {{ progress }}%"></b></i>
+            </section>
+            <section class="course-side-card">
+                <span>Next Lesson</span>
+                <h3>Foundations and Key Principles: Lesson 2</h3>
+                <p>Continue with the next available learning step.</p>
+            </section>
+            <section class="course-side-card practice-card">
+                <span>Recommended Practice</span>
+                <h3>10-question knowledge check</h3>
+                <a href="{{ url_for('cbt') }}">Open Practice</a>
+            </section>
+            <section class="course-side-card certificate-card">
+                <span>Certificate</span>
+                <h3>Certificate placeholder</h3>
+                <p>Complete every module to unlock a certificate preview.</p>
+            </section>
+        </aside>
+    </section>
+</section>
+
+<script>
+    (function () {
+        var moduleList = document.querySelector('[data-course-modules]');
+        if (!moduleList) return;
+
+        var modules = Array.prototype.slice.call(moduleList.querySelectorAll('.course-module-card'));
+        var mobileQuery = window.matchMedia('(max-width: 767px)');
+
+        function syncModules() {
+            if (mobileQuery.matches) {
+                var openModule = modules.find(function (item) { return item.open; }) || modules[0];
+                modules.forEach(function (item) { item.open = item === openModule; });
+            } else {
+                modules.forEach(function (item) { item.open = true; });
+            }
+        }
+
+        modules.forEach(function (item) {
+            item.addEventListener('toggle', function () {
+                if (!mobileQuery.matches || !item.open) return;
+                modules.forEach(function (other) {
+                    if (other !== item) other.open = false;
+                });
+            });
+        });
+
+        syncModules();
+        if (mobileQuery.addEventListener) {
+            mobileQuery.addEventListener('change', syncModules);
+        } else {
+            mobileQuery.addListener(syncModules);
+        }
+    }());
+</script>
+{% endblock %}

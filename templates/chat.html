@@ -5,22 +5,6 @@
 {% block page_title %}Ask Manual{% endblock %}
 
 {% block content %}
-<header class="mobile-chat-header">
-    <button type="button" class="chat-menu-btn" id="chatMenuBtn">
-        ☰
-    </button>
-
-    <div class="mobile-chat-title">
-        <strong>PoliceDesk AI</strong>
-        <span>Ask Manual</span>
-    </div>
-
-    <button type="button" class="chat-more-btn">
-        ⋮
-    </button>
-</header>
-
-<div class="chat-sidebar-backdrop" id="chatSidebarBackdrop"></div>
 <section class="chat-card real-chat-card">
     <div class="chat-header-row">
         <div class="assistant-message compact-intro">
@@ -32,6 +16,7 @@
         </div>
 
         <form method="POST" action="{{ url_for('clear_chat') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="secondary-btn clear-chat-btn">Clear Chat</button>
         </form>
     </div>
@@ -87,15 +72,15 @@
             <div class="message-bubble assistant-bubble">
                 <strong>PoliceDesk AI</strong>
                 <div
-                        class="assistant-answer {% if loop.last %}typewriter-answer{% endif %}"
-                        {% if loop.last %}
+                        class="assistant-answer {% if typewriter_message_id and message.id == typewriter_message_id %}typewriter-answer{% endif %}"
+                        {% if typewriter_message_id and message.id== typewriter_message_id %}
                         data-full-answer="{{ message.content | e }}"
                         {% endif %}
                 >
-                    {% if loop.last %}
+                    {% if typewriter_message_id and message.id == typewriter_message_id %}
                     {{ message.content }}
                     {% else %}
-                    {{ message.content }}
+                    {{ message.content | safe_markdown }}
                     {% endif %}
                 </div>
 
@@ -163,13 +148,13 @@
     </div>
 
     <form method="POST" class="chat-form active-chat-form smart-chat-form" id="chatForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <textarea
-                type="text"
                 name="query"
                 id="chatInput"
                 placeholder="Ask from the uploaded police documents..."
                 required
-        > </textarea>
+        ></textarea>
 
         <select name="answer_style" class="answer-style-select">
             <option value="auto" selected>Auto Style</option>
@@ -270,6 +255,19 @@
                 .replaceAll("'", "&#039;");
         }
 
+        function simpleMarkdownToHtml(text) {
+            let safeText = escapeHtml(text);
+
+            safeText = safeText.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+            safeText = safeText.replace(/__(.*?)__/g, "<strong>$1</strong>");
+            safeText = safeText.replace(/^###\s+(.*)$/gm, "<strong>$1</strong>");
+            safeText = safeText.replace(/^##\s+(.*)$/gm, "<strong>$1</strong>");
+            safeText = safeText.replace(/^#\s+(.*)$/gm, "<strong>$1</strong>");
+            safeText = safeText.replace(/\n/g, "<br>");
+
+            return safeText;
+        }
+
         function typeAnswer() {
             if (index <= fullAnswer.length) {
                 const visibleText = fullAnswer.slice(0, index);
@@ -278,6 +276,7 @@
 
                 setTimeout(typeAnswer, speed);
             } else {
+                latestAnswer.innerHTML = simpleMarkdownToHtml(fullAnswer);
                 latestAnswer.classList.add("done-typing");
             }
         }
@@ -292,36 +291,27 @@
     }
 </script>
 <script>
-    const chatMenuBtn = document.getElementById("chatMenuBtn");
-    const chatSidebarBackdrop = document.getElementById("chatSidebarBackdrop");
-    const sidebar = document.querySelector(".sidebar");
+    const presetButtons = document.querySelectorAll(".preset-btn");
+    const answerStyleSelect = document.querySelector(".answer-style-select");
 
-    function openChatSidebar() {
-        if (sidebar) {
-            sidebar.classList.add("sidebar-open");
-        }
+    presetButtons.forEach(function (button) {
+        button.addEventListener("click", function () {
+            const promptText = button.dataset.prompt || "";
+            const style = button.dataset.style || "auto";
 
-        if (chatSidebarBackdrop) {
-            chatSidebarBackdrop.classList.add("active");
-        }
-    }
+            if (chatInput) {
+                chatInput.value = promptText;
+                chatInput.focus();
 
-    function closeChatSidebar() {
-        if (sidebar) {
-            sidebar.classList.remove("sidebar-open");
-        }
+                if (typeof autoResizeChatInput === "function") {
+                    autoResizeChatInput();
+                }
+            }
 
-        if (chatSidebarBackdrop) {
-            chatSidebarBackdrop.classList.remove("active");
-        }
-    }
-
-    if (chatMenuBtn) {
-        chatMenuBtn.addEventListener("click", openChatSidebar);
-    }
-
-    if (chatSidebarBackdrop) {
-        chatSidebarBackdrop.addEventListener("click", closeChatSidebar);
-    }
+            if (answerStyleSelect) {
+                answerStyleSelect.value = style;
+            }
+        });
+    });
 </script>
 {% endblock %}
